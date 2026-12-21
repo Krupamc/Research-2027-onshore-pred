@@ -17,7 +17,7 @@ keras.utils.set_random_seed(42)
 merged_hourly_df = pd.read_parquet("ml/percent/merged-hour.parquet")
 
 WINDOW = 24
-forecast_horizon_hours = 1
+forecast_hs = 1
 
 target_columns = [
     "temp_f", "wind_speed_ms", "pressure_hpa"]
@@ -36,12 +36,12 @@ for station_id, station_df in merged_hourly_df.groupby("station_id"):
     feature_values = station_df[feature_columns].to_numpy(np.float32)
     target_values = station_df[target_columns].to_numpy(np.float32)
     total_hours = len(station_df)
-    if total_hours < WINDOW + forecast_horizon_hours:
+    if total_hours < WINDOW + forecast_hs:
         continue
 
-    n_windows = total_hours - WINDOW - forecast_horizon_hours + 1
+    n_windows = total_hours - WINDOW - forecast_hs + 1
     input_windows = sliding_window_view(feature_values, WINDOW, axis=0).transpose(0, 2, 1)[:n_windows]
-    first_target = WINDOW + forecast_horizon_hours - 1
+    first_target = WINDOW + forecast_hs - 1
     window_targets = target_values[first_target:]
     window_target_times = station_df.index[first_target:]
 
@@ -61,7 +61,7 @@ print("windows per station:", pd.Series(all_station_ids).value_counts().to_dict(
 
 # split the data
 # 70 15 15
-train_end, valid_end = Y_times.quantile([0.70, 0.85])
+train_end, valid_end = pd.Series(Y_times).quantile([0.70, 0.85])
 is_train = Y_times < train_end
 is_validation = (Y_times >= train_end) & (Y_times < valid_end)
 is_test = Y_times >= valid_end
@@ -74,7 +74,7 @@ target_mean = Y[is_train].mean(axis=0)
 target_std = Y[is_train].std(axis=0) + 1e-6
 
 X_scaled = ((X - input_mean) / input_std).astype(np.float32)
-Y_scaled = ((Y - target_mean) / input_std).astype(np.float32)
+Y_scaled = ((Y - target_mean) / target_std).astype(np.float32)
 
 #yay anothe rfile or smth
 dump(
@@ -101,3 +101,56 @@ outputs = keras.layers.Reshape((n_targets, n_quantiles))(x)
 model = keras.Model(inputs, outputs)
 model.compile(optimizer=keras.optimizers.Adam(1e-3), loss=pinball_loss)
 model.summary()
+
+# Saces and stops when it is the best
+history = model.fit(
+    X_scaled[is_train], Y_scaled[is_train],
+    validation_data=(X_scaled[is_validation], Y_scaled[is_validation]),
+    epochs=60, batch_size=256,
+    callbacks=[
+        keras.callbacks.EarlyStopping(monitor="val_loss", patience=6, restore_best_weights=True),
+        keras.callbacks.ModelCheckpoint("ml/percent/quantile_lstm.keras", save_best_only=True),
+    ],
+)
+
+# predict!!!!!!
+test_predicted_quantiles = model.predict(X_scaled[is_test], batch_size=1024)
+test_predicted_quantiles = test_predicted_quantiles * target_std[None, :, None] + target_mean[None, :, None]
+test_predicted_quantiles = np.sort(test_predicted_quantiles, axis=-1) 
+test_observed = Y[is_test]
+
+
+test_results_df = pd.DataFrame({"station_id": all_station_ids[is_test], "target_time": Y_times[is_test]})
+
+# Predict each variable
+for target_idx, target_name in enumerate(target_columns):
+    test_results_df[f"{target_name}_observed"] = test_observed[:, target_idx]
+    test_results_df[f"{target_name}_pred_median"] = test_predicted_quantiles[:, target_idx, idx_median]
+    test_results_df[f"{target_name}_pred_q05"] = test_predicted_quantiles[:, target_idx, idx_q05]
+    test_results_df[f"{target_name}_pred_q25"] = test_predicted_quantiles[:, target_idx, idx_q25]
+    test_results_df[f"{target_name}_pred_q75"] = test_predicted_quantiles[:, target_idx, idx_q75]
+    test_results_df[f"{target_name}_pred_q95"] = test_predicted_quantiles[:, target_idx, idx_q95]
+
+nws_columns = merged_hourly_df[["station_id", "target_time", "nbs_temp_f", "gfs_temp_f", "nbs_wind_speed_ms", "gfs_wind_speed_ms"]]
+test_results_df = test_results_df.merge(nws_columns, on=["station_id", "target_time"], how="left")
+
+# Evaluteate and resaults 
+for target, name in enumerate(target_columns):
+    observed = test_observed[:, target]
+    predicted = test_predicted_quantiles[:, target]
+    median_mae= mean_absolute_error(observed, predicted[:, idx_median]) #i luv mae
+
+    # crps is used to see how well a probailistc forecasts maches a single observed value
+    crps_approx = 2 * np.maximum(quantile_levels * (observed[:, None] - predicted), (quantile_levels - 1) * (observed[:, None] - predicted)).mean()
+    coverage_90 = ((observed >= predicted[:, idx_q05]) & (observed <= predicted[:, idx_q95])).mean()
+    coverage_50 = ((observed >= predicted[:, idx_q25]) & (observed <= predicted[:, idx_q75])).mean()
+    print(f"{target}: median MAE: {median_mae:.3f}  CRPS: ~{crps_approx:.3f}")
+    print(f"90% coverage={coverage_90:.2f}  50% coverage={coverage_50:.2f}")
+
+same_rows = test_results_df.dropna(subset=["nbs_temp_f", "gfs_temp_f"])
+print("rows compared:", len(same_rows))
+print("LSTM median MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], same_rows["temp_f_pred_median"]))
+print("NBS MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], same_rows["nbs_temp_f"]))
+print("GFS MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], same_rows["gfs_temp_f"]))
+
+test_results_df.to_parquet("ml/percent/test_predictions.parquet", index=False)
