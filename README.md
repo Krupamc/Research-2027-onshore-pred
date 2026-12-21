@@ -39,6 +39,12 @@ Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know
 ### Evaluation:
 - Used MAE for all models and scored with a CRPS
 
+### How to run
+- Clone repo
+- Create a python virtual enviroment 
+- Install from the requirement.txt in `ml/percent` (`pip install -r requirements.txt`)
+- Run the file from root (`Research-2027`) for it to work.
+
 ## Curent Status?
 this is a protoype website that i have shunned off the face of the earth. I do not even remember what it does.
 
