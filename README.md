@@ -4,7 +4,6 @@
 
 A research project by Krupam Patel. I am working on predicting onshore winds and using those predictions to help a future water-quality drone make operating decisions.
 
-
 I am not at the battery-testing part yet. The current release connects historical weather data, next-hour wind forecasts, and an experimental ranking of travel headings.
 Use of Predicted Onshore Winds to Increase Autonomous Water Quality Drone Battery Efficiency in Barnegat Bay
 
@@ -12,7 +11,7 @@ Use of Predicted Onshore Winds to Increase Autonomous Water Quality Drone Batter
 There are three main parts:
 
 - `MBB`: the buoy and shore receiver.
-- `ML`: the weather preparation, forecasting models, and heading scorer.
+- `ML`: Machine Learning Models to predict wind speeds using mathematical approaches, probabilistic (check this one our), and a model ensemble to be the most accurate 
 - `website`: the FastAPI backend and website.
 
 ## Idea?
@@ -22,14 +21,30 @@ There are three main parts:
 - Displayed
 - Uses this to predict which direction is most energy efficient
 
+# ML:
+
+## Probabilistic:
+Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know how it works but it does) to predict a range of values for each hour. Ex. 5% chance temperature is below X and 95% its below 95%.
+
+### Data:
+- Collected Weather data from three different Weather underground Station (KNJOCEAN178, KNJSEASI44, KNJTOMSR270) from 12/20/26 to as far back as 2022 using my [scraper](https://github.com/Krupamc/weather_underground_datascraper)
+- Converted to UTC and sampled to hourly means.
+- Wind Speed and directing were combined into east-west (u) and north-south componetns (v) like in other research paper.
+- NWS data from the Iowa Environmental Mesonet archive (https://mesonet.agron.iastate.edu/mos/fe.phtml) was used for comparsion for accuracy.
+  - Used data from GFS (Global Forecasting System) and NBS (National Blend of Models short) t o compare
+
+### Model:
+- Two layer LSTM with 24 hrs of 11 features (temperature, dewpoint, humidity, pressure, wind speed, wind components, and hour-of-day and day-of-year cycles). It predicted seven quantiles (5th to 95th percentile) of temperature, wind speed, and pressure for the next hour. 70% Train, 15 validate, and 15 test.
+
+### Evaluation:
+- Used MAE for all models and scored with a CRPS
+
 ## Curent Status?
-This release is a historical software prototype.
-Forecast results are provisional while data-quality checks are completed. In particular, I am checking whether repeated observations or sequences were saved under different historical dates.
-The demo running successfully does not prove the forecast evaluation is valid.
+this is a protoype website that i have shunned off the face of the earth. I do not even remember what it does.
 
 
 ## Installation:
-- Download/Clone the repository (if in Linux "git clone https://github.com/Krupamc/portfolio_website") 
+- Download/Clone the repository (if in Linux "git clone https://github.com/Krupamc/Research-2027-onshore-pred") 
 
 ### Docker (linux)
 - Make sure docker is installed (this is not a docker guide. Check out their [https://docs.docker.com/engine/install/](docs)). - Open folder
