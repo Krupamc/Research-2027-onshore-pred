@@ -28,5 +28,14 @@ def clean_wu(path, sid):
     # acc per interval
     acc = df.set_index("ts")["precip_accum_mm"]
     d = acc.diff()
-    d[d < 0] = acc[d < 0 ]
-    
+    d[d < 0] = acc[d < 0] # reset at midnight
+    df["precip_mm"] = d.values.clip(min=0) if len(d) else d
+
+    df = df.set_index("ts")
+    h = pd.DataFrame({
+        "temp_c": df["temp_c"].resample("1h").mean(),
+        "dewpoint_c": df["dewpoint_c"].resample("1h").mean(),
+        "humidity_pct": df["humidity_pct"].resample("1h").mean()
+        "pressure_hpa": df["pressure_hpa"].resample("1h").mean()
+        "wind_speed_ms": df["wind_speed_ms"]
+    })
