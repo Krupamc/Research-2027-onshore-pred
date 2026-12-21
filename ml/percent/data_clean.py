@@ -9,7 +9,7 @@ compass = {d: i * 22.5 for i , d in enumerate(["N", "NNE", "NE", "ENE", "E", "ES
 
 # forecast lead windows hrs
 lead_min = 1
-lead_max = 6
+lead_max = 7
 avail_delay_h = 1# runs cannot be used until a hr after runtime
 min_obs_per_hour = 2
 
@@ -23,6 +23,10 @@ def clean_wu(path, sid):
 
     df[wu_num] = df[wu_num].apply(pd.to_numeric, errors="coerce")
 
+    # c to f
+    df["temp_f"] = df["temp_c"] * 9/5 + 32
+    df["dewpoint_f"] = df["dewpoint_c"] * 9/5 + 32
+    
     # fill missing degrees from compass text
     raw = df["wind_direction_raw"].astype(str).str.strip().str.upper().map(compass)
     df["wind_from_deg"] = df["wind_from_deg"].fillna(raw)
@@ -33,6 +37,7 @@ def clean_wu(path, sid):
         t = pd.to_datetime(g["observed_at_local"], errors="coerce")
         t = t.dt.tz_localize(tz, ambiguous="NaT", nonexistent="shift_forward")
         parts.append(g.assign(ts=t.dt.tz_convert("UTC")))
+    df = (pd.concat(parts).dropna(subset=["ts"]).sort_values("ts").drop_duplicates("ts").set_index("ts"))
 
     df["wind_speed_ms"] = df["wind_speed_ms"] * 0.44704
     df["wind_gust_ms"] = df["wind_gust_ms"] * 0.44704
@@ -50,8 +55,8 @@ def clean_wu(path, sid):
 
     r = df.resample("1h")
     h = pd.DataFrame({
-        "temp_f": r["temp_c"].mean(),
-        "dewpoint_f": r["dewpoint_c"].mean(),
+        "temp_f": r["temp_f"].mean(),
+        "dewpoint_f": r["dewpoint_f"].mean(),
         "humidity_pct": r["humidity_pct"].mean(),
         "pressure_hpa": r["pressure_hpa"].mean(),
         "wind_speed_ms": r["wind_speed_ms"].mean(),
@@ -60,7 +65,7 @@ def clean_wu(path, sid):
         "v": r["v"].mean(),
         "precip_mm": r["precip_mm"].sum(min_count=1),
         "solar_w_m2": r["solar_w_m2"].mean(),
-        "n_obs": r["temp_c"].count(),
+        "n_obs": r["temp_f"].count(),
     })
     
     h["wind_dir_deg"] = np.rad2deg(np.arctan2(-h["u"], -h["v"])) % 360
@@ -94,7 +99,7 @@ def clean_mos(path, tag):
     m["avail_time"] = m["runtime"] + pd.Timedelta(hours=avail_delay_h)
     m = m[m["avail_time"] <= m["ftime"] - pd.Timedelta(hours=lead_min)]
 
-    ut = pd.DataFrame({
+    out = pd.DataFrame({
         "station": m["station"],
         "runtime": m["runtime"],
         "target_time": m["ftime"],
@@ -102,7 +107,7 @@ def clean_mos(path, tag):
         f"{tag}_temp_f": m["tmp"],
         f"{tag}_dewpoint_f": m["dpt"],
         f"{tag}_wind_speed_ms": m["wsp"] * 0.514444,
-        f"{tag}_wind_dir_deg": (m["wdr"] * 10).mask(m["wsp"] == 0), # tens of degrees
+        f"{tag}_wind_dir_deg": m["wdr"].mask(m["wsp"] == 0),
     })
     if "gst" in m:
         out[f"{tag}_wind_gust_ms"] = m["gst"] * 0.514444
@@ -116,13 +121,26 @@ def clean_mos(path, tag):
     return out.drop(columns="runtime")
 
 nbs = clean_mos("ml/percent/nws_data/NBS_scraped_data.csv", "nbs")
-gfc = clean_mos("ml/percent/nws_data/GFC_scraped_data.csv", "gfc")
+gfs = clean_mos("ml/percent/nws_data/GFS_scraped_data.csv", "gfs")
 
 # Merge data
 station_map = {"KNJOCEAN178": "KMJX", "KNJSEASI44": "KMJX", "KNJTOMSR270": "KMJX"}
 wu["station"] = wu["station_id"].map(station_map)
 
-df = (wu.merge(nbs, on=["station", "target_time"], how="left").merge(gfc, on=["station", "target_time"], how="left").sort_values(["station_id", "target_time"]))
+df = (wu.merge(nbs, on=["station", "target_time"], how="left").merge(gfs, on=["station", "target_time"], how="left").sort_values(["station_id", "target_time"]))
 
 # time varaibeles 
-jr = df
+hr = df["target_time"].dt.hour
+doy = df["target_time"].dt.dayofyear # funny name ;)
+df["hour_sin"] = np.sin(2 * np.pi * hr / 24)
+df["hour_cos"] = np.cos(2 * np.pi * hr / 24) # sin for dates
+df["doy_sin"] = np.sin(2 * np.pi *  doy / 365.25)
+df["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
+
+
+
+df.to_parquet("ml/percent/merged-hour.parquet", index=False)
+
+print("Nan per station")
+print(df.groupby("station_id")[["temp_f","wind_speed_ms","pressure_hpa","nbs_temp_f"]].agg(lambda s: s.isna().mean()))
+
