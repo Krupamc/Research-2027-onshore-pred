@@ -34,9 +34,9 @@ def clean_wu(path, sid):
     # Convert to utc
     parts = []
     for tz, g in df.groupby("station_timezone"):
-        t = pd.to_datetime(g["observed_at_local"], errors="coerce")
-        t = t.dt.tz_localize(tz, ambiguous="NaT", nonexistent="shift_forward")
-        parts.append(g.assign(ts=t.dt.tz_convert("UTC")))
+        time = pd.to_datetime(g["observed_at_local"], errors="coerce")
+        time = time.dt.tz_localize(tz, ambiguous="NaT", nonexistent="shift_forward")
+        parts.append(g.assign(ts=time.dt.tz_convert("UTC")))
     df = (pd.concat(parts).dropna(subset=["ts"]).sort_values("ts").drop_duplicates("ts").set_index("ts"))
 
     df["wind_speed_ms"] = df["wind_speed_ms"] * 0.44704
@@ -93,7 +93,9 @@ def clean_mos(path, tag):
     keep = [c for c in ["tmp","dpt","wdr","wsp","gst","cld","sky"] if c in m]
     m[keep] = m[keep].apply(pd.to_numeric, errors="coerce")
     m[keep] = m[keep].mask(m[keep] >= 999) # missing error code
-    # within lead time
+    
+    
+    #lead time
     m["lead_h"] = (m["ftime"] - m["runtime"]).dt.total_seconds() / 3600
     m = m[(m["lead_h"] >= lead_min) & (m["lead_h"] <= lead_max)].copy()
     m["avail_time"] = m["runtime"] + pd.Timedelta(hours=avail_delay_h)
@@ -110,9 +112,9 @@ def clean_mos(path, tag):
         f"{tag}_wind_dir_deg": m["wdr"].mask(m["wsp"] == 0),
     })
     if "gst" in m:
-        out[f"{tag}_wind_gust_ms"] = m["gst"] * 0.514444
+        out[f"{tag}_wind_gust_ms"] = m["gst"] * 0.514444 # convert to m/s
     if "cld" in m:
-        out[f"{tag}_cld"] = m["cld"] # categorical code (CL/SC/BK/OV)
+        out[f"{tag}_cld"] = m["cld"]
     if "sky" in m:
         out[f"{tag}_sky"] = m["sky"]
 
@@ -124,7 +126,7 @@ nbs = clean_mos("ml/percent/nws_data/NBS_scraped_data.csv", "nbs")
 gfs = clean_mos("ml/percent/nws_data/GFS_scraped_data.csv", "gfs")
 
 # Merge data
-station_map = {"KNJOCEAN178": "KMJX", "KNJSEASI44": "KMJX", "KNJTOMSR270": "KMJX"}
+station_map = {"KNJOCEAN178": "KMJX", "KNJSEASI44": "KMJX", "KNJTOMSR270": "KMJX"} # All of the stations use the same nws anyway tho ;-;
 wu["station"] = wu["station_id"].map(station_map)
 
 df = (wu.merge(nbs, on=["station", "target_time"], how="left").merge(gfs, on=["station", "target_time"], how="left").sort_values(["station_id", "target_time"]))
