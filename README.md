@@ -35,6 +35,8 @@ Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know
 
 ### Model:
 - Two layer LSTM with 24 hrs of 11 features (temperature, dewpoint, humidity, pressure, wind speed, wind components, and hour-of-day and day-of-year cycles). It predicted seven quantiles (5th to 95th percentile) of temperature, wind speed, and pressure for the next hour. 70% Train, 15 validate, and 15 test.
+<img width="1015" height="785" alt="Screenshot 2026-12-20 232726" src="https://github.com/user-attachments/assets/dd00a2ef-e24a-46ee-85f0-8f55b9017d5f" />
+<img width="800" height="242" alt="Screenshot 2026-12-20 232736" src="https://github.com/user-attachments/assets/62245713-d509-4a26-8ad0-4c7d0a0c02e9" />
 
 ### Evaluation:
 - Used MAE for all models and scored with a CRPS
