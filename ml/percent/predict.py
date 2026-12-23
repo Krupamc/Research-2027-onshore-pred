@@ -9,12 +9,21 @@ from tensorflow import keras  # type: ignore
 from joblib import dump
 from numpy.lib.stride_tricks import sliding_window_view
 from sklearn.metrics import mean_absolute_error
+from pathlib import Path
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent 
+    DATA_DIR = Path(sys._MEIPASS)                   
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+    DATA_DIR = BASE_DIR
 
 
 keras.utils.set_random_seed(42)
 
 # dtatatat
-merged_hourly_df = pd.read_parquet("ml/percent/merged-hour.parquet")
+merged_hourly_df = pd.read_parquet(BASE_DIR / "merged-hour.parquet")
 
 WINDOW = 60
 forecast_hs = 1
@@ -81,7 +90,7 @@ dump(
     {
         "input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
         "feature_columns": feature_columns, "target_columns": target_columns, "quantile_levels": quantile_levels
-    }, "ml/percent/scalers.joblib")
+    }, BASE_DIR / "scalers.joblib")
 
 # pinall loss for quatiles lstm model :(
 def pinball_loss(y_true, y_pred):
@@ -109,7 +118,7 @@ history = model.fit(
     epochs=60, batch_size=256,
     callbacks=[
         keras.callbacks.EarlyStopping(monitor="val_loss", patience=6, restore_best_weights=True),
-        keras.callbacks.ModelCheckpoint("ml/percent/quantile_lstm.keras", save_best_only=True),
+        keras.callbacks.ModelCheckpoint(str(BASE_DIR / "quantile_lstm.keras"), save_best_only=True),
     ],
 )
 
@@ -153,4 +162,4 @@ print("LSTM median MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], 
 print("NBS MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], same_rows["nbs_temp_f"]))
 print("GFS MAE (F):", mean_absolute_error(same_rows["temp_f_observed"], same_rows["gfs_temp_f"]))
 
-test_results_df.to_parquet("ml/percent/test_predictions.parquet", index=False)
+test_results_df.to_parquet(BASE_DIR / "test_predictions.parquet", index=False)
