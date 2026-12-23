@@ -9,7 +9,6 @@ from pathlib import Path
 
 
 # X: 24 completed hours of weather y: wind_u_ms and wind_v_ms for the following hour
-
 FEATURES = [
     "temp_c",
     "humidity_pct",

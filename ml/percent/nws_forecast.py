@@ -10,6 +10,7 @@ headers = {"User-Agent": "Research_Project (fixmytechnj@gmail.com)", "token": os
 base_url_ncei = os.getenv("base_url_ncei", "")
 
 
+
 def make_csv(model: str):
     data_dir = Path("ml/percent/nws_data")
 

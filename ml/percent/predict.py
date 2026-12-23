@@ -16,7 +16,7 @@ keras.utils.set_random_seed(42)
 # dtatatat
 merged_hourly_df = pd.read_parquet("ml/percent/merged-hour.parquet")
 
-WINDOW = 24
+WINDOW = 60
 forecast_hs = 1
 
 target_columns = [
