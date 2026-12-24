@@ -55,8 +55,6 @@ all_station_ids = np.concatenate([w[3] for w in station_windows])
 
 print("windows per station:", pd.Series(all_station_ids).value_counts().to_dict())
 
-
-
 # model shi-stuff
 
 # split the data
