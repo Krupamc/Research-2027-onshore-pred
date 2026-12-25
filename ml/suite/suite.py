@@ -1,11 +1,13 @@
 import pandas as pd
 import numpy as np
-from tensorflow import keras 
-# type: ignore
-import tensorflow
+from tensorflow import keras # type: ignore
+from pathlib import Path
 from joblib import dump
 from numpy.lib.stride_tricks import sliding_window_view
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
+from sklearn.multioutput import MultiOutputRegressor
+from sklearn.metrics import mean_absolute_error
 
 window = 24
 forecast_hs = 1
@@ -21,6 +23,8 @@ target_columns = [
 feature_columns = [
     "temp_f", "dewpoint_f", "humidity_pct", "pressure_hpa", "wind_speed_ms", "u", "v", "hour_sin", "hour_cos", "doy_sin", "doy_cos"
 ]
+target_features_idx = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
 
 # windows
 windows = []
@@ -30,11 +34,8 @@ for station_id, df in data.groupby("station_id"):
 
     feature_val = df[feature_columns].to_numpy(np.float32)
     target_val = df[target_columns].to_numpy(np.float32)
-    total_hours = len(df)
-    if total_hours < window + forecast_hs:
-        continue
-
-    n_windows = total_hours - window - forecast_hs + 1
+    n_windows = len(df) - window - forecast_hs + 1
+    
     input_window = sliding_window_view(feature_val, window, axis=0).transpose(0, 2, 1)[:n_windows]
     first_target = window + forecast_hs - 1
     window_target = target_val[first_target:]
@@ -59,23 +60,61 @@ is_test = Y_times >= valid_end
 # scale training data
 input_mean = X[is_train].mean(axis=(0, 1))
 input_std = X[is_train].std(axis=(0, 1)) + 1e-6
-
 target_mean = Y[is_train].mean(axis=0)
-target_std = Y[is_train].std(axis=(0, 1))
+target_std = Y[is_train].std(axis=0) + 1e-6
+
 X_scaled = ((X - input_mean) / input_std).astype(np.float32)
-Y_scaled = ((Y - target_mean / target_std)).astype(np.float32)
+Y_scaled = ((Y - target_mean) / target_std).astype(np.float32)
+X_flat = X_scaled.reshape(len(X_scaled), -1)
 
-dump(
-    {"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "feature_columns": feature_columns, "target_columns": target_columns},
-    "ml/suite/scaler.joblib"
-)
+dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
+      "feature_columns": feature_columns, "target_columns": target_columns},
+      "scaler.joblib")
 
-# linear regression
-lr = LinearRegression()
-lr.fit(X, Y)
-lr_pred = lr.predict(X)
+test_observed = Y[is_test]
+predictions = {}
 
+# Naive persistance
+X_test_raw = X[is_test]
+predictions["naive_last_hour"] = X_test_raw[:, -1, target_features_idx]
+predictions["naive_same_hour_yesturday"] = X_test_raw[:, 0, target_features_idx]
+predictions["naive_24_mean"] = X_test_raw[:, :, target_features_idx].mean(axis=1)
 
-inputs = keras.Input(shape=(window, len(feature_columns)))
-x = keras.layers.LSTM(64, return_sequences=True, dropout=0.2)
-x = keras.layers.LSTM()
+# scikit
+sk_models = {
+    "linear_regression": LinearRegression(),
+    "ridge": Ridge(alpha=10.0),
+    "random_forest": RandomForestRegressor(n_estimators=100, min_samples_leaf=5, max_features=0.3, n_jobs=-1, random_state=42),
+    "hist_gradient_boosting": MultiOutputRegressor(max_iter=300, learning_rate=0.05, random_state=42),
+}
+
+# Train and test all sci models
+for name, model in sk_models.items():
+    model.fit(X_flat[is_train], Y_scaled[is_train])
+    predictions[name] = model.predict(X_flat[is_test]) * target_std + target_mean
+    dump(model, f"outputs/{name}.joblib")
+    print("Trained:", name)
+
+# lstm, gru. lwk can add any models i want
+
+ml_models = {"lstm": keras.layers.LSTM, "gru": keras.layers.GRU}
+
+for name, layer in ml_models.items():
+    inputs = keras.Input(shape=(window, len(feature_columns)))
+    x = layer(64, return_sequence=True, dropout=0.2)(inputs)
+    x = layer(64, dropout=0.2)(x)
+    outputs = keras.layers.Dense(len(target_columns))
+
+    #Train
+    model = keras.Model(inputs, outputs)
+    model.compile(optimizer=keras.optimizers.Adam(1e-3), loss="mae")
+
+    model.fit(X_scaled[is_train], Y_scaled[is_train], validation_data=(X_scaled[is_validation], Y_scaled[is_validation]),
+              epochs=60, batch_size=256, callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=6)])
+
+    model.save(f"outputs/{name}.keras")
+    predictions[name] = model.predict(X_scaled[is_test], batch_size=1024) * target_std + target_mean
+
+mae_table = pd.DataFrame(
+    {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))] for name, pred in predictions.items()},
+    index=target_columns).T
