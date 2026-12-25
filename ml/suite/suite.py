@@ -5,6 +5,7 @@ from tensorflow import keras
 import tensorflow
 from joblib import dump
 from numpy.lib.stride_tricks import sliding_window_view
+from sklearn.linear_model import LinearRegression
 
 window = 24
 forecast_hs = 1
@@ -64,7 +65,17 @@ target_std = Y[is_train].std(axis=(0, 1))
 X_scaled = ((X - input_mean) / input_std).astype(np.float32)
 Y_scaled = ((Y - target_mean / target_std)).astype(np.float32)
 
-dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "feature_columns": feature_columns, "target_columns": target_columns})
+dump(
+    {"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "feature_columns": feature_columns, "target_columns": target_columns},
+    "ml/suite/scaler.joblib"
+)
+
+# linear regression
+lr = LinearRegression()
+lr.fit(X, Y)
+lr_pred = lr.predict(X)
+
 
 inputs = keras.Input(shape=(window, len(feature_columns)))
-x = keras.layers.LSTM
+x = keras.layers.LSTM(64, return_sequences=True, dropout=0.2)
+x = keras.layers.LSTM()
