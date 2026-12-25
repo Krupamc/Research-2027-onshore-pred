@@ -11,6 +11,7 @@ from sklearn.metrics import mean_absolute_error
 
 window = 24
 forecast_hs = 1
+Path("outputs").mkdir(exist_ok=True)
 
 keras.utils.set_random_seed(42)
 data = pd.read_parquet("ml/suite/merged-hour.parquet")
@@ -23,7 +24,7 @@ target_columns = [
 feature_columns = [
     "temp_f", "dewpoint_f", "humidity_pct", "pressure_hpa", "wind_speed_ms", "u", "v", "hour_sin", "hour_cos", "doy_sin", "doy_cos"
 ]
-target_features_idx = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+target_features_idx = [feature_columns.index(c) for c in target_columns]    
 
 
 # windows
@@ -69,7 +70,7 @@ X_flat = X_scaled.reshape(len(X_scaled), -1)
 
 dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
       "feature_columns": feature_columns, "target_columns": target_columns},
-      "scaler.joblib")
+      "ml/suite/outputs/scaler.joblib")
 
 test_observed = Y[is_test]
 predictions = {}
@@ -85,14 +86,14 @@ sk_models = {
     "linear_regression": LinearRegression(),
     "ridge": Ridge(alpha=10.0),
     "random_forest": RandomForestRegressor(n_estimators=100, min_samples_leaf=5, max_features=0.3, n_jobs=-1, random_state=42),
-    "hist_gradient_boosting": MultiOutputRegressor(max_iter=300, learning_rate=0.05, random_state=42),
+    "hist_gradient_boosting": MultiOutputRegressor(HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=42)),
 }
 
 # Train and test all sci models
 for name, model in sk_models.items():
     model.fit(X_flat[is_train], Y_scaled[is_train])
     predictions[name] = model.predict(X_flat[is_test]) * target_std + target_mean
-    dump(model, f"outputs/{name}.joblib")
+    dump(model, f"ml/suite/outputs/{name}.joblib")
     print("Trained:", name)
 
 # lstm, gru. lwk can add any models i want
@@ -101,20 +102,41 @@ ml_models = {"lstm": keras.layers.LSTM, "gru": keras.layers.GRU}
 
 for name, layer in ml_models.items():
     inputs = keras.Input(shape=(window, len(feature_columns)))
-    x = layer(64, return_sequence=True, dropout=0.2)(inputs)
+    x = layer(64, return_sequences=True, dropout=0.2)(inputs)
     x = layer(64, dropout=0.2)(x)
-    outputs = keras.layers.Dense(len(target_columns))
+    outputs = keras.layers.Dense(len(target_columns))(x)
 
     #Train
     model = keras.Model(inputs, outputs)
     model.compile(optimizer=keras.optimizers.Adam(1e-3), loss="mae")
 
     model.fit(X_scaled[is_train], Y_scaled[is_train], validation_data=(X_scaled[is_validation], Y_scaled[is_validation]),
-              epochs=60, batch_size=256, callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=6)])
+              epochs=60, batch_size=256, callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=6, restore_best_weights=True)])
 
-    model.save(f"outputs/{name}.keras")
+    model.save(f"ml/suite/outputs/{name}.keras")
     predictions[name] = model.predict(X_scaled[is_test], batch_size=1024) * target_std + target_mean
 
 mae_table = pd.DataFrame(
     {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))] for name, pred in predictions.items()},
     index=target_columns).T
+
+learn_table = 1 - mae_table / mae_table.loc["naive_last_hour"]
+print("\nMAE on test set")
+print(mae_table.round(3).sort_values("temp_f"))
+print("Learned vs naive (last hour)")
+print(learn_table.round(3).sort_values("temp_f", ascending=False))
+
+# nws stuffff
+test_frame = pd.DataFrame({"station_id": station_ids[is_test], "target_time": Y_times[is_test]})
+nws = data[["station_id", "target_time", "nbs_temp_f", "gfs_temp_f"]].drop_duplicates(["station_id", "target_time"])
+test_frame = test_frame.merge(nws, on=["station_id", "target_time"], how="left")
+has_nws = (test_frame["nbs_temp_f"].notna() & test_frame["gfs_temp_f"].notna()).to_numpy()
+print("\nhours with NBS and GFS:", int(has_nws.sum()))
+
+if has_nws.sum() > 0:
+    temp_observed = test_observed[has_nws, 0]
+    nws_mae = {name: mean_absolute_error(temp_observed, pred[has_nws, 0]) for name, pred in predictions.items()}
+    nws_mae["NBS"] = mean_absolute_error(temp_observed, test_frame.loc[has_nws, "nbs_temp_f"])
+    nws_mae["GFS"] = mean_absolute_error(temp_observed, test_frame.loc[has_nws, "gfs_temp_f"])
+    print("temp_f MAE on NWS hours:")
+    print(pd.Series(nws_mae).sort_values().round(3))
