@@ -8,8 +8,8 @@ from pathlib import Path
 compass = {d: i * 22.5 for i , d in enumerate(["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"])}
 
 # forecast lead windows hrs
-lead_min = 1
-lead_max = 7
+lead_min = 2
+lead_max = 9
 avail_delay_h = 1# runs cannot be used until a hr after runtime
 min_obs_per_hour = 2
 
@@ -145,3 +145,8 @@ df.to_parquet("ml/percent/merged-hour.parquet", index=False)
 
 print("Nan per station")
 print(df.groupby("station_id")[["temp_f","wind_speed_ms","pressure_hpa","nbs_temp_f"]].agg(lambda s: s.isna().mean()))
+
+print(nbs["nbs_lead_h"].value_counts().sort_index())
+print(gfs["gfs_lead_h"].value_counts().sort_index())
+print(nbs["target_time"].dt.hour.value_counts().sort_index())
+print(df[["nbs_temp_f", "gfs_temp_f"]].notna().mean())
