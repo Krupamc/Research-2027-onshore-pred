@@ -10,9 +10,8 @@ from sklearn.multioutput import MultiOutputRegressor
 from sklearn.metrics import mean_absolute_error
 
 window = 24
-forecast_hs = 1
+forecast_hs = 6 # forcast for _ hour ahead. NBS does 6
 Path("outputs").mkdir(exist_ok=True)
-
 keras.utils.set_random_seed(42)
 data = pd.read_parquet("ml/suite/merged-hour.parquet")
 
@@ -24,8 +23,7 @@ target_columns = [
 feature_columns = [
     "temp_f", "dewpoint_f", "humidity_pct", "pressure_hpa", "wind_speed_ms", "u", "v", "hour_sin", "hour_cos", "doy_sin", "doy_cos"
 ]
-target_features_idx = [feature_columns.index(c) for c in target_columns]    
-
+target_features_idx = [feature_columns.index(c) for c in target_columns]
 
 # windows
 windows = []

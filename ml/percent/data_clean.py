@@ -84,7 +84,7 @@ wu_files = {
 
 wu = pd.concat([clean_wu(p, s) for s, p in wu_files.items()], ignore_index=True)
 
-def clean_mos(path, tag):
+def clean_mos(path, tag, lead_min=2, lead_max=9):
     m = pd.read_csv(path)
     # convetr time to utc
     for c in ("runtime", "ftime"):
@@ -122,8 +122,8 @@ def clean_mos(path, tag):
     out = out.sort_values("runtime").drop_duplicates(["station", "target_time"], keep="last")
     return out.drop(columns="runtime")
 
-nbs = clean_mos("ml/percent/nws_data/NBS_scraped_data.csv", "nbs")
-gfs = clean_mos("ml/percent/nws_data/GFS_scraped_data.csv", "gfs")
+nbs = clean_mos("ml/percent/nws_data/NBS_scraped_data.csv", "nbs", 2, 9)
+gfs = clean_mos("ml/percent/nws_data/GFS_scraped_data.csv", "gfs", 2, 9)
 
 # Merge data
 station_map = {"KNJOCEAN178": "KMJX", "KNJSEASI44": "KMJX", "KNJTOMSR270": "KMJX"} # All of the stations use the same nws anyway tho ;-;
@@ -145,4 +145,3 @@ df.to_parquet("ml/percent/merged-hour.parquet", index=False)
 
 print("Nan per station")
 print(df.groupby("station_id")[["temp_f","wind_speed_ms","pressure_hpa","nbs_temp_f"]].agg(lambda s: s.isna().mean()))
-
