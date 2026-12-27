@@ -66,7 +66,10 @@ print("Windows per Stations:", pd.Series(station_ids).value_counts().to_dict())
 
 # attach nws variables
 N = nws_raw.copy()
-for j, obs_col in enumerate(nws_map.values())
+for i, obs_col in enumerate(nws_map.values()):
+    last_obs = X[:, -1, feature_columns.index(obs_col)]
+    N[:, i] = np.where(np.isnan(N[:, i]), last_obs, N[:, i])
+N[:, len(nws_map):] = np.nan_to_num(N[:, len(nws_map)])
 
 # Split for training testing and validation.
 train_end, valid_end = pd.Series(Y_times).quantile([0.70, 0.85])
@@ -79,10 +82,13 @@ input_mean = X[is_train].mean(axis=(0, 1))
 input_std = X[is_train].std(axis=(0, 1)) + 1e-6
 target_mean = Y[is_train].mean(axis=0)
 target_std = Y[is_train].std(axis=0) + 1e-6
+nws_mean = N[is_train].mean(axis=0)
+nws_std = N[is_train].std(axis=0) + 1e-6
 
 X_scaled = ((X - input_mean) / input_std).astype(np.float32)
 Y_scaled = ((Y - target_mean) / target_std).astype(np.float32)
 X_flat = X_scaled.reshape(len(X_scaled), -1)
+N_scaled = ((N - nws_mean) / nws_std)
 
 dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
       "feature_columns": feature_columns, "target_columns": target_columns},
@@ -93,6 +99,7 @@ predictions = {}
 
 # Naive persistance
 X_test_raw = X[is_test]
+yday_idx = window - 24 + forecast_hs - 1
 predictions["naive_last_hour"] = X_test_raw[:, -1, target_features_idx]
 predictions["naive_same_hour_yesturday"] = X_test_raw[:, 0, target_features_idx]
 predictions["naive_24_mean"] = X_test_raw[:, :, target_features_idx].mean(axis=1)
@@ -104,54 +111,71 @@ sk_models = {
     "random_forest": RandomForestRegressor(n_estimators=100, min_samples_leaf=5, max_features=0.3, n_jobs=-1, random_state=42),
     "hist_gradient_boosting": MultiOutputRegressor(HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=42)),
 }
+# lstm, gru. lwk can add any models i want
+rnn_layers = {"lstm": keras.layers.LSTM, "gru": keras.layers.GRU}
 
 # Train and test all sci models
-for name, model in sk_models.items():
-    model.fit(X_flat[is_train], Y_scaled[is_train])
-    predictions[name] = model.predict(X_flat[is_test]) * target_std + target_mean
-    dump(model, f"ml/suite/outputs/{name}.joblib")
-    print("Trained:", name)
+for use_nws in (True, False):
+    tag = "_nws" if use_nws else ""
+    X_in = np.hstack([X_flat, N_scaled]) if use_nws else X_flat
 
-# lstm, gru. lwk can add any models i want
-ml_models = {"lstm": keras.layers.LSTM, "gru": keras.layers.GRU}
+    # sk models
+    for name, base_model in sk_models.items():
+        model = clone(base_model)
+        model.fit(X_in[is_train], Y_scaled[is_train])
+        predictions[name + tag] = model.predict(X_in[is_test])* target_std + target_mean
+        dump(model, out_dir / f"{name}{tag}.joblib")
+        print(f"Trained: {name + tag}")
 
-for name, layer in ml_models.items():
-    inputs = keras.Input(shape=(window, len(feature_columns)))
-    x = layer(64, return_sequences=True, dropout=0.2)(inputs)
-    x = layer(64, dropout=0.2)(x)
-    outputs = keras.layers.Dense(len(target_columns))(x)
+    for name, layer in rnn_layers.items():
+        seq_in = keras.Input(shape=(window, len(feature_columns))) 
+        x = layer(64, return_requences=True, dropout=0.2)(seq_in)
+        x = layer(64, dropout=0.2)(x)
+        model_inputs = [seq_in]
+        data_in = [X_scaled]
+        # Concat and 3 Dense cells for nws
+        if use_nws:
+            nws_in = keras.Input(shape=(N_scaled.shape[1],))
+            x = keras.layer.Concatenate()([x, nws_in])
+            x = keras.layer.Dense(3, activation="relu")(x)
+            model_inputs.append(nws_in)
+            data_in.append(N_scaled)
+        
+        outputs = keras.layers.Dense(len(target_columns))(x)
 
-    #Train
-    model = keras.Model(inputs, outputs)
-    model.compile(optimizer=keras.optimizers.Adam(1e-3), loss="mae")
+        # actual running of model
+        model = keras.Model(model_inputs, outputs)
+        model.compile(optimizer=keras.optimizers.Adam(1e-3), loss="mae")
+        model.fit([i[is_train] for i in data_in], Y_scaled[is_train],
+                  validation_data=([i[is_validation] for i in data_in], Y_scaled[is_validation]), 
+                  epochs=60, batch_size=256, callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=6, restore_best_weights=True)] )
 
-    model.fit(X_scaled[is_train], Y_scaled[is_train], validation_data=(X_scaled[is_validation], Y_scaled[is_validation]),
-              epochs=60, batch_size=256, callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=6, restore_best_weights=True)])
-
-    model.save(f"ml/suite/outputs/{name}.keras")
-    predictions[name] = model.predict(X_scaled[is_test], batch_size=1024) * target_std + target_mean
-
+        model.save(out_dir / f"{name}{tag}.keras")
+        predictions[name + tag] = model.predict([i[is_test] for i in data_in], batch_size=1024) * target_std + target_mean
+        print(f"Trained: {name + tag}")
 mae_table = pd.DataFrame(
-    {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))] for name, pred in predictions.items()},
+    {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))]for name, pred in predictions.items()},
     index=target_columns).T
+learn_table = 1 - mae_table / mae_table.loc("naive_last_hour")
 
-learn_table = 1 - mae_table / mae_table.loc["naive_last_hour"]
 print("\nMAE on test set")
 print(mae_table.round(3).sort_values("temp_f"))
 print("Learned vs naive (last hour)")
 print(learn_table.round(3).sort_values("temp_f", ascending=False))
 
 # nws stuffff
-test_frame = pd.DataFrame({"station_id": station_ids[is_test], "target_time": Y_times[is_test]})
-nws = data[["station_id", "target_time", "nbs_temp_f", "gfs_temp_f"]].drop_duplicates(["station_id", "target_time"])
-test_frame = test_frame.merge(nws, on=["station_id", "target_time"], how="left")
-has_nws = (test_frame["nbs_temp_f"].notna() & test_frame["gfs_temp_f"].notna()).to_numpy()
-print("\nhours with NBS and GFS:", int(has_nws.sum()))
+nws_test = nws_raw[is_test]
+has_nws = (nws_test[:, nws_idx["nbs_has"]] == 1) & (nws_test[:, nws_idx["gfs_has"]] == 1)
+print("Test hours w/ NBS/GFS", int(has_nws.sum()))
 
 if has_nws.sum() > 0:
-    temp_observed = test_observed[has_nws, 0]
-    nws_mae = {name: mean_absolute_error(temp_observed, pred[has_nws, 0]) for name, pred in predictions.items()}
-    nws_mae["NBS"] = mean_absolute_error(temp_observed, test_frame.loc[has_nws, "nbs_temp_f"])
-    nws_mae["GFS"] = mean_absolute_error(temp_observed, test_frame.loc[has_nws, "gfs_temp_f"])
-    print("temp_f MAE on NWS hours:")
-    print(pd.Series(nws_mae).sort_values().round(3))
+    nws_pairs = {"temp_f": ("nbs_temp_f", "gfs_temp_f"), "wind_speed_ms": ("nbs_wind_speed_ms", "gfs_wind_speed_ms")}
+
+    for target, (nbs_col, gfs_col) in nws_pairs.items():
+        ti = target_columns.index(target)
+        obs = test_observed[has_nws, ti]
+        result = {name: mean_absolute_error(obs, pred[has_nws, ti]) for name, pred in predictions.items()}
+        result["NBS"] = mean_absolute_error(obs, nws_test[has_nws, nws_idx[nbs_col]])
+        result["GFS"] = mean_absolute_error(obs, nws_test[has_nws, nws_idx[gfs_col]])
+        print(f"\n{target} MAE on NWS hours:")
+        print(pd.Series(result).sort_values().round(3))
