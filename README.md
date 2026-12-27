@@ -22,9 +22,23 @@ There are three main parts:
 - Uses this to predict which direction is most energy efficient
 
 # ML:
+You can run these models by running the python files in the `ml` folder and their subfolder or by running the exe in the latest release. Currently probabilistic and the model suite is available. They currently predict the temperature (F), wind speed (ms), and atmospheric pressure. This will expand in the future.
 
 ## Probabilistic:
 Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know how it works but it does) to predict a range of values for each hour. Ex. 5% chance temperature is below X and 95% its below 95%.
+
+## Model Suite:
+Uses a bunch of different models on all the variables. Right now, it just uses/trains all of the models, but I am going to have a txt saved with the most accurate models and use those later. Uses both Sklearn and rnn models:
+### Sklearn:
+- Linear Regression
+- Ridge
+- Random Forest
+- Hist Random Boosting
+### RNN:
+- LSTM (Long Short-term Memory)
+- GRU (Gated Recurrent Unit)
+
+---
 
 ### Data:
 - Collected Weather data from three different Weather underground Station (KNJOCEAN178, KNJSEASI44, KNJTOMSR270) from 12/20/26 to as far back as 2022 using my [scraper](https://github.com/Krupamc/weather_underground_datascraper)
