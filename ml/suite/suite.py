@@ -93,10 +93,10 @@ nws_std = N[is_train].std(axis=0) + 1e-6
 X_scaled = ((X - input_mean) / input_std).astype(np.float32)
 Y_scaled = ((Y - target_mean) / target_std).astype(np.float32)
 X_flat = X_scaled.reshape(len(X_scaled), -1)
-N_scaled = ((N - nws_mean) / nws_std)
+N_scaled = ((N - nws_mean) / nws_std).astype(np.float32)
 
 dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
-      "feature_columns": feature_columns, "target_columns": target_columns},
+      "feature_columns": feature_columns, "target_columns": target_columns, "nws_mean": nws_mean, "nws_std": nws_std, "nws_cols": nws_cols},
       out_dir / "scaler.joblib")
 
 test_observed = Y[is_test]
@@ -106,7 +106,7 @@ predictions = {}
 X_test_raw = X[is_test]
 yday_idx = window - 24 + forecast_hs - 1
 predictions["naive_last_hour"] = X_test_raw[:, -1, target_features_idx]
-predictions["naive_same_hour_yesturday"] = X_test_raw[:, 0, target_features_idx]
+predictions["naive_same_hour_yesturday"] = X_test_raw[:, yday_idx, target_features_idx]
 predictions["naive_24_mean"] = X_test_raw[:, :, target_features_idx].mean(axis=1)
 
 # scikit
