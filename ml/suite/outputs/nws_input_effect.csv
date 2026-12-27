@@ -1,0 +1,7 @@
+,temp_f,wind_speed_ms,pressure_hpa
+linear_regression,-0.0709,-0.0223,-0.0347
+ridge,-0.0655,-0.0211,-0.0308
+random_forest,-0.1246,-0.0177,-0.0141
+hist_gradient_boosting,-0.1226,-0.0276,-0.0277
+lstm,-0.8848,-0.0601,0.0189
+gru,-0.6372,-0.0344,0.0049

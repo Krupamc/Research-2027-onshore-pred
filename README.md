@@ -94,3 +94,6 @@ this is a protoype website that i have shunned off the face of the earth. I do n
 - Run  `uvicorn main:app --reload --port 8001` (can also change the port)
 - Navigate to your browser and then to http://127.0.0.1:8001 (or change the port or the numbers after the colon)
 - TADA you are now running the website. (I would question why you would want to run a website of me, but you do you ig).
+
+# pyinstaller command so i dont forget
+pyinstaller---clean --noconfirm --onefile --add-data "merged-hour.parquet;." --distpath . --workpath exe\build suite.py

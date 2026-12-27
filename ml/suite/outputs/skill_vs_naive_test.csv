@@ -1,0 +1,16 @@
+,temp_f,wind_speed_ms,pressure_hpa
+naive_last_hour,0.0,0.0,0.0
+naive_same_hour_yesturday,0.0865,-0.2031,-1.8949
+naive_24_mean,0.0603,-0.0259,-1.1486
+linear_regression_nws,0.5015,0.2197,0.3951
+ridge_nws,0.4981,0.2158,0.39
+random_forest_nws,0.4486,0.1773,-0.0333
+hist_gradient_boosting_nws,0.5779,0.2592,0.4037
+lstm_nws,0.5823,0.2559,0.1341
+gru_nws,0.5747,0.2476,0.151
+linear_regression,0.4872,0.1939,0.3768
+ridge,0.4848,0.1914,0.3738
+random_forest,0.4234,0.1569,-0.0408
+hist_gradient_boosting,0.5531,0.2272,0.3891
+lstm,0.4033,0.1865,0.1441
+gru,0.4458,0.2078,0.1535

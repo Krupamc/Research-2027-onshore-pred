@@ -1,0 +1,38 @@
+{
+  "per_target": [
+    {
+      "target": "temp_f",
+      "best_model": "gru_nws",
+      "model_file": "outputs/gru_nws.keras",
+      "val_mae": 2.5690908432006836,
+      "test_mae": 2.103328227996826,
+      "naive_test_mae": 4.945187568664551,
+      "skill_vs_naive": 0.574671698739057
+    },
+    {
+      "target": "wind_speed_ms",
+      "best_model": "lstm_nws",
+      "model_file": "outputs/lstm_nws.keras",
+      "val_mae": 0.7093552350997925,
+      "test_mae": 0.6434926986694336,
+      "naive_test_mae": 0.8648462295532227,
+      "skill_vs_naive": 0.2559455349630647
+    },
+    {
+      "target": "pressure_hpa",
+      "best_model": "hist_gradient_boosting_nws",
+      "model_file": "outputs/hist_gradient_boosting_nws.joblib",
+      "val_mae": 1.2841357879610447,
+      "test_mae": 1.1315595587117562,
+      "naive_test_mae": 1.8977429866790771,
+      "skill_vs_naive": 0.40373403213471526
+    }
+  ],
+  "overall_best": "hist_gradient_boosting_nws",
+  "window": 24,
+  "forecast_hs": 6,
+  "split": {
+    "train_end": "2026-01-23 22:00:00+00:00",
+    "valid_end": "2026-07-14 22:00:00+00:00"
+  }
+}

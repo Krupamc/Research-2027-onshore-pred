@@ -174,8 +174,7 @@ print(mae_table.round(3).sort_values("temp_f"))
 
 print("\nLearned vs naive (last hour)")
 print(learn_table.round(3).sort_values("temp_f", ascending=False))
-
-nws_effect = pd.DataFrame({m: mae_table.loc[m + "_nws"] - mae_table.loc[m] for m in list(sk_models) + list(rnn_layers)}.T)
+nws_effect = pd.DataFrame({b: mae_table.loc[b + "_nws"] - mae_table.loc[b] for b in list(sk_models) + list(rnn_layers)}).T
 print("MAE change from NWS inputs")
 print(nws_effect.round(3))
 
@@ -191,7 +190,7 @@ naive_val_mae = pd.Series([mean_absolute_error(observed_val[:, i], naive_val[:, 
 best_rows = []
 for t in target_columns:
     best = val_mae[t].idxmin()
-    ext = ".keras" if best.replace("_nws", "") else ".joblib"
+    ext = ".keras" if best.replace("_nws", "") in rnn_layers else ".joblib"
     best_rows.append({
         "target": t, "best_model": best, "model_file": f"outputs/{best}{ext}",
         "val_mae": float(val_mae.loc[best, t]), "test_mae": float(mae_table.loc[best, t]),
@@ -201,7 +200,7 @@ for t in target_columns:
 best_table = pd.DataFrame(best_rows)
 
 # One best model all targets
-overall_best = (val_mae / naive_val_mae).mean(axis=1).idmin()
+overall_best = (val_mae / naive_val_mae).mean(axis=1).idxmin()
 print("\nBest model per target (validation)")
 print(best_table.round(3).to_string(index=False))
 print("Best single model for all targets: ", overall_best)

@@ -1,0 +1,4 @@
+target,best_model,model_file,val_mae,test_mae,naive_test_mae,skill_vs_naive
+temp_f,gru_nws,outputs/gru_nws.keras,2.5691,2.1033,4.9452,0.5747
+wind_speed_ms,lstm_nws,outputs/lstm_nws.keras,0.7094,0.6435,0.8648,0.2559
+pressure_hpa,hist_gradient_boosting_nws,outputs/hist_gradient_boosting_nws.joblib,1.2841,1.1316,1.8977,0.4037
