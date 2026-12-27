@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 from tensorflow import keras # type: ignore
 from pathlib import Path
+from sklearn.base import clone
 from joblib import dump
 from numpy.lib.stride_tricks import sliding_window_view
 from sklearn.linear_model import LinearRegression, Ridge
@@ -9,8 +10,9 @@ from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegresso
 from sklearn.multioutput import MultiOutputRegressor
 from sklearn.metrics import mean_absolute_error
 
-BASE_DIR = Path(__file__).resolve().parent()
+BASE_DIR = Path(__file__).resolve().parent
 out_dir = BASE_DIR / "outputs"
+out_dir.mkdir(parents=True, exist_ok=True)
 
 window = 24
 forecast_hs = 6  # hours ahead; must match lead_min in the cleaning script
@@ -28,7 +30,10 @@ feature_columns = [
 target_features_idx = [feature_columns.index(c) for c in target_columns]
 
 nws_map = {
-    "nbs_temp_f": "temp_f", "nbs_dewpoint_f": "dewpoint_f", "nbs_wind_speed_ms": "wind_speed_ms", "nbs_u": "u", "nbs_v": "v",
+    "nbs_temp_f": "temp_f", "nbs_dewpoint_f": "dewpoint_f", "nbs_wind_speed_ms": "wind_speed_ms",
+    "nbs_u": "u", "nbs_v": "v",
+    "gfs_temp_f": "temp_f", "gfs_dewpoint_f": "dewpoint_f", "gfs_wind_speed_ms": "wind_speed_ms",
+    "gfs_u": "u", "gfs_v": "v",
 }
 nws_flags = ["nbs_has", "gfs_has"]
 nws_cols = list(nws_map) + nws_flags
@@ -66,10 +71,10 @@ print("Windows per Stations:", pd.Series(station_ids).value_counts().to_dict())
 
 # attach nws variables
 N = nws_raw.copy()
-for i, obs_col in enumerate(nws_map.values()):
+for j, obs_col in enumerate(nws_map.values()):
     last_obs = X[:, -1, feature_columns.index(obs_col)]
-    N[:, i] = np.where(np.isnan(N[:, i]), last_obs, N[:, i])
-N[:, len(nws_map):] = np.nan_to_num(N[:, len(nws_map)])
+    N[:, j] = np.where(np.isnan(N[:, j]), last_obs, N[:, j])
+N[:, len(nws_map):] = np.nan_to_num(N[:, len(nws_map):])
 
 # Split for training testing and validation.
 train_end, valid_end = pd.Series(Y_times).quantile([0.70, 0.85])
@@ -129,18 +134,16 @@ for use_nws in (True, False):
 
     for name, layer in rnn_layers.items():
         seq_in = keras.Input(shape=(window, len(feature_columns))) 
-        x = layer(64, return_requences=True, dropout=0.2)(seq_in)
+        x = layer(64, return_sequences=True, dropout=0.2)(seq_in)
         x = layer(64, dropout=0.2)(x)
         model_inputs = [seq_in]
         data_in = [X_scaled]
-        # Concat and 3 Dense cells for nws
         if use_nws:
             nws_in = keras.Input(shape=(N_scaled.shape[1],))
-            x = keras.layer.Concatenate()([x, nws_in])
-            x = keras.layer.Dense(3, activation="relu")(x)
+            x = keras.layers.Concatenate()([x, nws_in])
+            x = keras.layers.Dense(32, activation="relu")(x)
             model_inputs.append(nws_in)
             data_in.append(N_scaled)
-        
         outputs = keras.layers.Dense(len(target_columns))(x)
 
         # actual running of model
@@ -156,12 +159,16 @@ for use_nws in (True, False):
 mae_table = pd.DataFrame(
     {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))]for name, pred in predictions.items()},
     index=target_columns).T
-learn_table = 1 - mae_table / mae_table.loc("naive_last_hour")
+learn_table = 1 - mae_table / mae_table.loc["naive_last_hour"]
 
 print("\nMAE on test set")
 print(mae_table.round(3).sort_values("temp_f"))
 print("Learned vs naive (last hour)")
 print(learn_table.round(3).sort_values("temp_f", ascending=False))
+
+print("\nMAE change from adding NWS inputs")
+for base in list(sk_models) + list(rnn_layers):
+    print(base, (mae_table.loc[base + "_nws"] - mae_table.loc[base]).round(3).to_dict())
 
 # nws stuffff
 nws_test = nws_raw[is_test]
