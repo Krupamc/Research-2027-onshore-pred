@@ -9,6 +9,7 @@ from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
 from sklearn.multioutput import MultiOutputRegressor
 from sklearn.metrics import mean_absolute_error
+import json
 
 BASE_DIR = Path(__file__).resolve().parent
 out_dir = BASE_DIR / "outputs"
@@ -101,6 +102,7 @@ dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_me
 
 test_observed = Y[is_test]
 predictions = {}
+val_predictions = {}
 
 # Naive persistance
 X_test_raw = X[is_test]
@@ -129,6 +131,8 @@ for use_nws in (True, False):
         model = clone(base_model)
         model.fit(X_in[is_train], Y_scaled[is_train])
         predictions[name + tag] = model.predict(X_in[is_test])* target_std + target_mean
+        # Validation pred
+        val_predictions[name + tag] = model.predict(X_in[is_validation]) * target_std + target_mean
         dump(model, out_dir / f"{name}{tag}.joblib")
         print(f"Trained: {name + tag}")
 
@@ -155,7 +159,11 @@ for use_nws in (True, False):
 
         model.save(out_dir / f"{name}{tag}.keras")
         predictions[name + tag] = model.predict([i[is_test] for i in data_in], batch_size=1024) * target_std + target_mean
+        # Validiation Predicitions
+        val_predictions[name +tag] = model.predict([i[is_validation] for i in data_in], batch_size=1024) * target_std + target_mean
         print(f"Trained: {name + tag}")
+
+# Test MAE
 mae_table = pd.DataFrame(
     {name: [mean_absolute_error(test_observed[:, i], pred[:, i]) for i in range(len(target_columns))]for name, pred in predictions.items()},
     index=target_columns).T
@@ -163,14 +171,38 @@ learn_table = 1 - mae_table / mae_table.loc["naive_last_hour"]
 
 print("\nMAE on test set")
 print(mae_table.round(3).sort_values("temp_f"))
-print("Learned vs naive (last hour)")
+
+print("\nLearned vs naive (last hour)")
 print(learn_table.round(3).sort_values("temp_f", ascending=False))
 
-print("\nMAE change from adding NWS inputs")
-for base in list(sk_models) + list(rnn_layers):
-    print(base, (mae_table.loc[base + "_nws"] - mae_table.loc[base]).round(3).to_dict())
+nws_effect = pd.DataFrame({m: mae_table.loc[m + "_nws"] - mae_table.loc[m] for m in list(sk_models) + list(rnn_layers)}.T)
+print("MAE change from NWS inputs")
+print(nws_effect.round(3))
 
-# nws stuffff
+# choose best model from validation, report test
+observed_val = Y[is_validation]
+val_mae = pd.DataFrame(
+    {name: [mean_absolute_error(observed_val[:, i], pred[:, i]) for i in range(len(target_columns))] for name, pred in val_predictions.items()},
+    index=target_columns).T
+
+naive_val = X[is_validation][:, -1, target_features_idx]
+naive_val_mae = pd.Series([mean_absolute_error(observed_val[:, i], naive_val[:, i]) for i in range(len(target_columns))], index=target_columns)
+
+best_rows = []
+for t in target_columns:
+    best = val_mae[t].idxmin()
+    ext = ".keras" if best.replace("_nws", "") else ".joblib"
+    best_rows.append({
+        "target": t, "best_model": best, "model_file": f"outputs/{best}{ext}",
+        "val_mae": float(val_mae.loc[best, t]), "test_mae": float(mae_table.loc[best, t]),
+        "naive_test_mae": float(mae_table.loc["naive_last_hour", t]),
+        "skill_vs_naive": float(learn_table.loc[best, t])
+    })
+best_table = pd.DataFrame(best_rows)
+
+
+
+# compare to nws
 nws_test = nws_raw[is_test]
 has_nws = (nws_test[:, nws_idx["nbs_has"]] == 1) & (nws_test[:, nws_idx["gfs_has"]] == 1)
 print("Test hours w/ NBS/GFS", int(has_nws.sum()))
