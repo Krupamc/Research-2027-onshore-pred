@@ -1,0 +1,3 @@
+*.exe filter=lfs diff=lfs merge=lfs -text
+ml/percent/predict.exe filter=lfs diff=lfs merge=lfs -text
+ml/suite/exe/build/suite/suite.pkg filter=lfs diff=lfs merge=lfs -text

@@ -2,3 +2,5 @@ random_forest.joblib filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.keras filter=lfs diff=lfs merge=lfs -text
 *.joblib filter=lfs diff=lfs merge=lfs -text
+ml/suite/exe/build/suite/suite.pkg filter=lfs diff=lfs merge=lfs -text
+ml/percent/predict.exe filter=lfs diff=lfs merge=lfs -text

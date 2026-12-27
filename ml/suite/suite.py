@@ -97,7 +97,7 @@ N_scaled = ((N - nws_mean) / nws_std)
 
 dump({"input_mean": input_mean, "input_std": input_std, "target_mean": target_mean, "target_std": target_std,
       "feature_columns": feature_columns, "target_columns": target_columns},
-      "ml/suite/outputs/scaler.joblib")
+      out_dir / "scaler.joblib")
 
 test_observed = Y[is_test]
 predictions = {}
