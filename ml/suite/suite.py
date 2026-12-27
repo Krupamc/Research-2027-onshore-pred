@@ -200,13 +200,18 @@ for t in target_columns:
     })
 best_table = pd.DataFrame(best_rows)
 
-
+# One best model all targets
+overall_best = (val_mae / naive_val_mae).mean(axis=1).idmin()
+print("\nBest model per target (validation)")
+print(best_table.round(3).to_string(index=False))
+print("Best single model for all targets: ", overall_best)
 
 # compare to nws
 nws_test = nws_raw[is_test]
 has_nws = (nws_test[:, nws_idx["nbs_has"]] == 1) & (nws_test[:, nws_idx["gfs_has"]] == 1)
-print("Test hours w/ NBS/GFS", int(has_nws.sum()))
+print("\nTest hours w/ NBS/GFS", int(has_nws.sum()))
 
+nws_tables = {}
 if has_nws.sum() > 0:
     nws_pairs = {"temp_f": ("nbs_temp_f", "gfs_temp_f"), "wind_speed_ms": ("nbs_wind_speed_ms", "gfs_wind_speed_ms")}
 
@@ -216,5 +221,21 @@ if has_nws.sum() > 0:
         result = {name: mean_absolute_error(obs, pred[has_nws, ti]) for name, pred in predictions.items()}
         result["NBS"] = mean_absolute_error(obs, nws_test[has_nws, nws_idx[nbs_col]])
         result["GFS"] = mean_absolute_error(obs, nws_test[has_nws, nws_idx[gfs_col]])
+        nws_tables[target] = pd.Series(result, name="mae").sort_values()
         print(f"\n{target} MAE on NWS hours:")
         print(pd.Series(result).sort_values().round(3))
+
+mae_table.round(4).to_csv(out_dir / "mae_test.csv")
+learn_table.round(4).to_csv(out_dir / "skill_vs_naive_test.csv")
+val_mae.round(4).to_csv(out_dir / "mae_validation.csv")
+nws_effect.round(4).to_csv(out_dir / "nws_input_effect.csv")
+best_table.round(4).to_csv(out_dir / "best_models.csv", index=False)
+
+# each nws model
+for target, series in nws_tables.items():
+    series.round(4).to_csv(out_dir / f"mae_on_nws_hours_{target}.csv", header=True)
+
+with open(out_dir / "best_models.json", "w") as f:
+    json.dump({"per_target": best_rows, "overall_best": overall_best,
+               "window": window, "forecast_hs": forecast_hs,
+               "split": {"train_end": str(train_end), "valid_end": str(valid_end)}}, f, indent=2)
