@@ -139,7 +139,12 @@ df["hour_cos"] = np.cos(2 * np.pi * hr / 24) # sin for dates
 df["doy_sin"] = np.sin(2 * np.pi *  doy / 365.25)
 df["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
 
-
+# add nws data as variables
+for d in ["nbs", "gfs"]:
+    rad = np.deg2rad(df[f"{d}_wind_dir_deg"])
+    df[f"{d}_u"] = -df[f"{d}_wind_speed_ms"] * np.sin(rad)
+    df[f"{d}_v"] = -df[f"{d}_wind_speed_ms"] * np.cos(rad)
+    df[f"{d}_has"] = df[f"{d}_temp_f"].notna().astype(float)
 
 df.to_parquet("ml/percent/merged-hour.parquet", index=False)
 

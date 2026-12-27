@@ -9,11 +9,13 @@ from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegresso
 from sklearn.multioutput import MultiOutputRegressor
 from sklearn.metrics import mean_absolute_error
 
+BASE_DIR = Path(__file__).resolve().parent()
+out_dir = BASE_DIR / "outputs"
+
 window = 24
-forecast_hs = 6 # forcast for _ hour ahead. NBS does 6
-Path("outputs").mkdir(exist_ok=True)
+forecast_hs = 6  # hours ahead; must match lead_min in the cleaning script
 keras.utils.set_random_seed(42)
-data = pd.read_parquet("ml/suite/merged-hour.parquet")
+data = pd.read_parquet(BASE_DIR / "merged-hour.parquet")
 
 # predictw
 target_columns = [
@@ -25,30 +27,46 @@ feature_columns = [
 ]
 target_features_idx = [feature_columns.index(c) for c in target_columns]
 
+nws_map = {
+    "nbs_temp_f": "temp_f", "nbs_dewpoint_f": "dewpoint_f", "nbs_wind_speed_ms": "wind_speed_ms", "nbs_u": "u", "nbs_v": "v",
+}
+nws_flags = ["nbs_has", "gfs_has"]
+nws_cols = list(nws_map) + nws_flags
+nws_idx = {c: i for i, c in enumerate(nws_cols)}
+
 # windows
 windows = []
 for station_id, df in data.groupby("station_id"):
     df = df.set_index("target_time").sort_index()
     df = df[~df.index.duplicated()].asfreq("1h")
 
+    n_windows = len(df) - window - forecast_hs + 1
+    if n_windows <= 0:
+        continue
+
     feature_val = df[feature_columns].to_numpy(np.float32)
     target_val = df[target_columns].to_numpy(np.float32)
-    n_windows = len(df) - window - forecast_hs + 1
-    
+    nws_val = df[nws_cols].to_numpy(np.float32)
+
     input_window = sliding_window_view(feature_val, window, axis=0).transpose(0, 2, 1)[:n_windows]
     first_target = window + forecast_hs - 1
     window_target = target_val[first_target:]
+    window_nws = nws_val[first_target:]
     window_target_times = df.index[first_target:]
 
     no_nan = (~np.isnan(input_window).any(axis=(1, 2))) & (~np.isnan(window_target).any(axis=1))
-    windows.append((input_window[no_nan], window_target[no_nan], window_target_times[no_nan], np.full(no_nan.sum(), station_id)))
+    windows.append((input_window[no_nan], window_target[no_nan], window_target_times[no_nan], np.full(no_nan.sum(), station_id), window_nws[no_nan]))
 
 X = np.concatenate([w[0] for w in windows])
 Y = np.concatenate([w[1] for w in windows])
 Y_times = pd.DatetimeIndex(np.concatenate([w[2] for w in windows]))
 station_ids = np.concatenate([w[3] for w in windows])
+nws_raw = np.concatenate([w[4] for w in windows])
 print("Windows per Stations:", pd.Series(station_ids).value_counts().to_dict())
 
+# attach nws variables
+N = nws_raw.copy()
+for j, obs_col in enumerate(nws_map.values())
 
 # Split for training testing and validation.
 train_end, valid_end = pd.Series(Y_times).quantile([0.70, 0.85])
@@ -95,7 +113,6 @@ for name, model in sk_models.items():
     print("Trained:", name)
 
 # lstm, gru. lwk can add any models i want
-
 ml_models = {"lstm": keras.layers.LSTM, "gru": keras.layers.GRU}
 
 for name, layer in ml_models.items():
