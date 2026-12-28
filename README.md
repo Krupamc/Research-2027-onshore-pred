@@ -24,6 +24,8 @@ There are three main parts:
 # ML:
 You can run these models by running the python files in the `ml` folder and their subfolder or by running the exe in the latest release. Currently probabilistic and the model suite is available. They currently predict the temperature (F), wind speed (ms), and atmospheric pressure. This will expand in the future. There is a requrements.txt in the the probabilistic directory that works for both programs.
 
+I used Sk-learn and Tensorflow mainly in Python for this part.
+
 ## Probabilistic:
 Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know how it works but it does) to predict a range of values for each hour. Ex. 5% chance temperature is below X and 95% its below 95%.
 ## Model Suite:
