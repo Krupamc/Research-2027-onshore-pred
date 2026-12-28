@@ -22,11 +22,10 @@ There are three main parts:
 - Uses this to predict which direction is most energy efficient
 
 # ML:
-You can run these models by running the python files in the `ml` folder and their subfolder or by running the exe in the latest release. Currently probabilistic and the model suite is available. They currently predict the temperature (F), wind speed (ms), and atmospheric pressure. This will expand in the future.
+You can run these models by running the python files in the `ml` folder and their subfolder or by running the exe in the latest release. Currently probabilistic and the model suite is available. They currently predict the temperature (F), wind speed (ms), and atmospheric pressure. This will expand in the future. There is a requrements.txt in the the probabilistic directory that works for both programs.
 
 ## Probabilistic:
 Uses a Quantile LSTM with 24 hour windows with a pinball loss (i still dont know how it works but it does) to predict a range of values for each hour. Ex. 5% chance temperature is below X and 95% its below 95%.
-
 ## Model Suite:
 Uses a bunch of different models on all the variables. Right now, it just uses/trains all of the models, but I am going to have a txt saved with the most accurate models and use those later. Uses both Sklearn and rnn models:
 ### Sklearn:
@@ -37,6 +36,13 @@ Uses a bunch of different models on all the variables. Right now, it just uses/t
 ### RNN:
 - LSTM (Long Short-term Memory)
 - GRU (Gated Recurrent Unit)
+<img width="318" height="351" alt="Screenshot from 2026-12-26 19-49-16" src="https://github.com/user-attachments/assets/c3617399-c0f3-4e6d-99b1-24facfa30820" />
+<img width="547" height="321" alt="Screenshot from 2026-12-27 13-31-50" src="https://github.com/user-attachments/assets/13f054fb-fb18-41e2-a6ad-12577a4ea41c" />
+<img width="758" height="457" alt="Screenshot from 2026-12-27 13-32-18" src="https://github.com/user-attachments/assets/acec178b-428e-45f4-bd7b-e4f854d2d0bc" />
+<img width="441" height="361" alt="Screenshot from 2026-12-27 13-32-36" src="https://github.com/user-attachments/assets/02770eeb-0d27-4a80-8525-ec8c7c9c4cc2" />
+<img width="415" height="322" alt="Screenshot from 2026-12-27 13-32-48" src="https://github.com/user-attachments/assets/8e2175c7-9b81-4ec9-9926-43b0e3da2c27" />
+<img width="593" height="95" alt="Screenshot from 2026-12-27 17-33-30" src="https://github.com/user-attachments/assets/36948abd-ec3a-4293-8ad5-18d7d191a486" />
+
 
 ---
 
